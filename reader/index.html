@@ -55,6 +55,7 @@ label{display:block;margin:14px 0 4px;color:var(--muted);font-size:14px}
   <header>
     <button id="bLib">Library</button>
     <div id="title"></div>
+    <button id="bSync" style="display:none">Sync</button>
     <button id="bSet">Settings</button>
   </header>
   <main>
@@ -121,6 +122,10 @@ label{display:block;margin:14px 0 4px;color:var(--muted);font-size:14px}
     <input id="sFast">
     <label>Model for questions</label>
     <input id="sSmart">
+    <label>Google Drive (keeps books, place and saved words in sync)</label>
+    <input id="sClient" placeholder="Google client ID (ends in .apps.googleusercontent.com)">
+    <div class="row" style="margin-top:8px"><button id="driveConn" class="primary">Connect Google Drive</button><span class="muted" id="driveWho"></span></div>
+    <p class="muted">Needs a free Google client ID, made once in Google Cloud Console. Files go to a hidden app folder in your Drive.</p>
   </div>
 </section>
 
@@ -133,7 +138,7 @@ const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
-const settings = Object.assign({ lang: 'English', key: '', worker: '', fast: 'claude-haiku-5-5', smart: 'claude-sonnet-5-5', theme: 'light', size: 110 }, LS.get('settings', {}));
+const settings = Object.assign({ lang: 'English', key: '', worker: '', fast: 'claude-haiku-5-5', smart: 'claude-sonnet-5-5', theme: 'light', size: 110, clientId: '', driveOn: false, email: '' }, LS.get('settings', {}));
 const saveSettings = () => LS.set('settings', settings);
 
 // ---------- storage for books ----------
@@ -178,7 +183,7 @@ async function renderLib() {
     const t = el('button', 'grow', b.title + (b.author ? ' · ' + b.author : ''));
     t.onclick = () => { openBook(b.id); closePanels(); };
     const d = el('button', 'small', 'Delete');
-    d.onclick = async () => { if (confirm('Delete this book from this browser?')) { await tx('readwrite', s => s.delete(b.id)); renderLib(); } };
+    d.onclick = async () => { if (confirm('Delete this book from this browser?')) { await tx('readwrite', s => s.delete(b.id)); LS.set('deleted', [...new Set([...LS.get('deleted', []), b.id])]); renderLib(); scheduleSync(); } };
     row.append(t, d); box.append(row);
   });
 }
@@ -191,6 +196,7 @@ $('#file').onchange = async e => {
     const md = await b.loaded.metadata;
     const rec = { id: crypto.randomUUID(), title: md.title || f.name.replace(/\.epub$/i, ''), author: md.creator || '', data };
     await tx('readwrite', s => s.put(rec));
+    scheduleSync();
     try { b.destroy(); } catch {}
     openBook(rec.id); closePanels();
   } catch (err) { alert('Could not read this file. Is it an EPUB without DRM?'); }
@@ -221,9 +227,9 @@ async function openBook(id) {
   rendition.hooks.content.register(wire);
   applyTheme();
   rendition.on('relocated', loc => {
-    lastLoc = loc; LS.set('pos:' + cur.id, loc.start.cfi); updatePct();
+    lastLoc = loc; setPos(cur.id, loc.start.cfi); updatePct(); scheduleSync();
   });
-  await rendition.display(LS.get('pos:' + id) || undefined);
+  await rendition.display(getPos(id) || undefined);
   book.ready.then(() => book.locations.generate(1600)).then(updatePct).catch(() => {});
 }
 function updatePct() {
@@ -368,7 +374,7 @@ async function lookup(text, sentence) {
     if (id !== reqId) return;
     curSel.res = r;
     setSheet(text, r.translation, r.meaning, r.note);
-    const saved = LS.get('vocab', []).some(v => v.text === text && v.book === cur.title);
+    const saved = LS.get('vocab', []).some(v => !v.del && v.text === text && v.book === cur.title);
     setButtons([
       [saved ? 'Saved' : 'Save', b => { saveWord(); b.textContent = 'Saved'; }, 'primary'],
       ['Translate sentence', translateSentence],
@@ -393,9 +399,12 @@ async function translateSentence(btn) {
 function saveWord() {
   if (!curSel || !curSel.res) return;
   const v = LS.get('vocab', []);
-  if (v.some(x => x.text === curSel.text && x.book === cur.title)) return;
-  v.unshift({ text: curSel.text, translation: curSel.res.translation, meaning: curSel.res.meaning, sentence: curSel.sentence, book: cur.title, lang: settings.lang, t: Date.now() });
-  LS.set('vocab', v);
+  const old = v.find(x => x.text === curSel.text && x.book === cur.title);
+  if (old && !old.del) return;
+  const now = Date.now();
+  if (old) { old.del = false; old.u = now; }
+  else v.unshift({ text: curSel.text, translation: curSel.res.translation, meaning: curSel.res.meaning, sentence: curSel.sentence, book: cur.title, lang: settings.lang, t: now, u: now });
+  LS.set('vocab', v); scheduleSync();
 }
 
 // ---------- translate the whole page ----------
@@ -484,11 +493,12 @@ $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey)
 function renderWords() {
   const box = $('#wordList'); box.innerHTML = '';
   const v = LS.get('vocab', []);
-  if (!v.length) box.append(el('p', 'muted', 'Nothing saved yet. Tap a word, then Save.'));
-  v.forEach((w, i) => {
+  if (!v.some(w => !w.del)) box.append(el('p', 'muted', 'Nothing saved yet. Tap a word, then Save.'));
+  v.forEach(w => {
+    if (w.del) return;
     const d = el('div', 'vocab');
     const top = el('div', 'row'); const b = el('b', 'grow', w.text + '  →  ' + w.translation);
-    const x = el('button', 'small', 'Remove'); x.onclick = () => { v.splice(i, 1); LS.set('vocab', v); renderWords(); };
+    const x = el('button', 'small', 'Remove'); x.onclick = () => { w.del = true; w.u = Date.now(); LS.set('vocab', v); renderWords(); scheduleSync(); };
     top.append(b, x); d.append(top);
     if (w.meaning) d.append(el('div', '', w.meaning));
     d.append(el('small', '', '“' + w.sentence + '”  ·  ' + w.book));
@@ -497,21 +507,160 @@ function renderWords() {
 }
 $('#exp').onclick = () => {
   const q = s => '"' + String(s || '').replace(/"/g, '""') + '"';
-  const csv = LS.get('vocab', []).map(w => [w.text, w.translation + (w.meaning ? ' — ' + w.meaning : ''), w.sentence, w.book].map(q).join(',')).join('\n');
+  const csv = LS.get('vocab', []).filter(w => !w.del).map(w => [w.text, w.translation + (w.meaning ? ' — ' + w.meaning : ''), w.sentence, w.book].map(q).join(',')).join('\n');
   const a = el('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'words.csv'; a.click();
 };
 
 // ---------- settings ----------
 function syncSettings() {
   $('#sLang').value = settings.lang; $('#sTheme').value = settings.theme; $('#sKey').value = settings.key;
-  $('#sWorker').value = settings.worker; $('#sFast').value = settings.fast; $('#sSmart').value = settings.smart; $('#sSize').textContent = settings.size + '%';
+  $('#sWorker').value = settings.worker; $('#sClient').value = settings.clientId; $('#sFast').value = settings.fast; $('#sSmart').value = settings.smart; $('#sSize').textContent = settings.size + '%';
 }
-[['sLang', 'lang'], ['sKey', 'key'], ['sWorker', 'worker'], ['sFast', 'fast'], ['sSmart', 'smart']].forEach(([id, k]) => {
+[['sLang', 'lang'], ['sClient', 'clientId'], ['sKey', 'key'], ['sWorker', 'worker'], ['sFast', 'fast'], ['sSmart', 'smart']].forEach(([id, k]) => {
   $('#' + id).addEventListener('change', e => { settings[k] = e.target.value.trim(); saveSettings(); });
 });
 $('#sTheme').onchange = e => { settings.theme = e.target.value; saveSettings(); applyTheme(); };
 $('#sPlus').onclick = () => { settings.size = Math.min(200, settings.size + 10); saveSettings(); applyTheme(); syncSettings(); };
 $('#sMinus').onclick = () => { settings.size = Math.max(70, settings.size - 10); saveSettings(); applyTheme(); syncSettings(); };
+
+
+// ---------- positions ----------
+const getPos = id => (LS.get('pos', {})[id] || {}).cfi || LS.get('pos:' + id);
+function setPos(id, cfi) { const p = LS.get('pos', {}); p[id] = { cfi, t: Date.now() }; LS.set('pos', p); }
+
+// ---------- Google sign-in and Drive sync ----------
+const SCOPE = 'https://www.googleapis.com/auth/drive.appdata openid email';
+const D = 'https://www.googleapis.com/drive/v3', U = 'https://www.googleapis.com/upload/drive/v3';
+let tok = null, tokExp = 0, syncing = false, syncTimer = null;
+const hasTok = () => tok && Date.now() < tokExp - 60000;
+
+function loadGIS() {
+  return new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.oauth2) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = res; s.onerror = () => rej(new Error('Could not load Google sign-in')); document.head.append(s);
+  });
+}
+async function getToken(interactive) {
+  if (hasTok()) return tok;
+  if (!settings.clientId) throw new Error('Add your Google client ID in Settings.');
+  await loadGIS();
+  return new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({
+      client_id: settings.clientId, scope: SCOPE,
+      callback: r => { if (r.error) return rej(new Error(r.error)); tok = r.access_token; tokExp = Date.now() + (r.expires_in || 3600) * 1000; res(tok); },
+      error_callback: e => rej(new Error((e && e.type) || 'sign-in closed'))
+    });
+    c.requestAccessToken({ prompt: interactive ? 'select_account' : '' });
+  });
+}
+async function dfetch(url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + tok } });
+  if (!r.ok) throw new Error('Drive ' + r.status);
+  return r;
+}
+async function dList() {
+  const out = []; let pt = '';
+  do {
+    const j = await (await dfetch(`${D}/files?spaces=appDataFolder&pageSize=200&fields=nextPageToken,files(id,name)` + (pt ? '&pageToken=' + pt : ''))).json();
+    out.push(...j.files); pt = j.nextPageToken || '';
+  } while (pt);
+  return out;
+}
+const dGet = async (id, json) => { const r = await dfetch(`${D}/files/${id}?alt=media`); return json ? r.json() : r.arrayBuffer(); };
+async function dPut(name, blob, id) {
+  const meta = id ? { name } : { name, parents: ['appDataFolder'] };
+  const bd = 'b' + Math.random().toString(36).slice(2);
+  const body = new Blob([`--${bd}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${bd}\r\nContent-Type: ${blob.type || 'application/octet-stream'}\r\n\r\n`, blob, `\r\n--${bd}--`]);
+  const r = await dfetch(`${U}/files${id ? '/' + id : ''}?uploadType=multipart&fields=id`, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + bd }, body });
+  return (await r.json()).id;
+}
+const dDel = id => dfetch(`${D}/files/${id}`, { method: 'DELETE' });
+
+function showDrive() {
+  $('#bSync').style.display = settings.driveOn ? '' : 'none';
+  $('#driveConn').textContent = settings.driveOn ? 'Disconnect' : 'Connect Google Drive';
+  $('#driveWho').textContent = settings.driveOn ? (settings.email || 'Connected') : 'Not connected';
+}
+function setStatus(t) { $('#bSync').textContent = t; }
+function scheduleSync() { if (!settings.driveOn) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(false), 6000); }
+
+async function sync(interactive = true) {
+  if (!settings.driveOn || syncing) return;
+  if (!hasTok() && !interactive) { setStatus('Sync'); return; }
+  syncing = true; setStatus('Syncing…');
+  try {
+    await getToken(interactive);
+    const files = await dList();
+    const byName = Object.fromEntries(files.map(f => [f.name, f]));
+    let remote = { pos: {}, vocab: [], deleted: [], books: {} };
+    if (byName['state.json']) remote = Object.assign(remote, await dGet(byName['state.json'].id, true));
+    const before = JSON.stringify({ pos: remote.pos, vocab: remote.vocab, deleted: remote.deleted, books: remote.books });
+
+    const deleted = new Set([...(remote.deleted || []), ...LS.get('deleted', [])]);
+    LS.set('deleted', [...deleted]);
+    const localBooks = (await tx('readonly', s => s.getAll())) || [];
+    for (const b of localBooks) if (deleted.has(b.id)) await tx('readwrite', s => s.delete(b.id));
+    const live = localBooks.filter(b => !deleted.has(b.id));
+    const localIds = new Set(live.map(b => b.id));
+    for (const f of files) if (f.name.endsWith('.epub') && deleted.has(f.name.slice(0, -5))) await dDel(f.id);
+
+    remote.books = remote.books || {};
+    for (const id of Object.keys(remote.books)) if (deleted.has(id)) delete remote.books[id];
+    for (const b of live) {
+      if (!byName[b.id + '.epub']) await dPut(b.id + '.epub', new Blob([b.data], { type: 'application/epub+zip' }));
+      remote.books[b.id] = { title: b.title, author: b.author };
+    }
+    for (const f of files) {
+      if (!f.name.endsWith('.epub')) continue;
+      const id = f.name.slice(0, -5);
+      if (deleted.has(id) || localIds.has(id)) continue;
+      const m = remote.books[id] || { title: 'Book', author: '' };
+      const data = await dGet(f.id, false);
+      await tx('readwrite', s => s.put({ id, title: m.title, author: m.author, data }));
+    }
+
+    const lp = LS.get('pos', {}), rp = remote.pos || {};
+    for (const id of new Set([...Object.keys(lp), ...Object.keys(rp)])) {
+      if (deleted.has(id)) { delete lp[id]; delete rp[id]; continue; }
+      const a = lp[id], b = rp[id], w = (!b || (a && a.t >= b.t)) ? a : b;
+      lp[id] = w; rp[id] = w;
+    }
+    LS.set('pos', lp);
+
+    const map = new Map();
+    for (const w of [...LS.get('vocab', []), ...(remote.vocab || [])]) {
+      const k = w.book + '|' + w.text, o = map.get(k);
+      if (!o || (w.u || w.t || 0) > (o.u || o.t || 0)) map.set(k, w);
+    }
+    const vocab = [...map.values()].sort((a, b) => (b.t || 0) - (a.t || 0));
+    LS.set('vocab', vocab);
+
+    const out = JSON.stringify({ pos: rp, vocab, deleted: [...deleted].sort(), books: remote.books });
+    if (out !== before) await dPut('state.json', new Blob([out], { type: 'application/json' }), byName['state.json'] && byName['state.json'].id);
+    setStatus('Synced');
+    if ($('#lib').classList.contains('open')) renderLib();
+    if ($('#words').classList.contains('open')) renderWords();
+    $('#driveWho').textContent = settings.email || 'Connected';
+  } catch (e) {
+    setStatus('Sync'); $('#driveWho').textContent = 'Sync problem: ' + e.message;
+  } finally { syncing = false; }
+}
+
+async function fetchEmail() {
+  try { const r = await dfetch('https://www.googleapis.com/oauth2/v3/userinfo'); settings.email = (await r.json()).email || ''; saveSettings(); showDrive(); } catch {}
+}
+$('#driveConn').onclick = async () => {
+  if (settings.driveOn) {
+    try { if (tok) google.accounts.oauth2.revoke(tok); } catch {}
+    tok = null; settings.driveOn = false; settings.email = ''; saveSettings(); showDrive(); return;
+  }
+  if (!settings.clientId) { $('#driveWho').textContent = 'Paste your Google client ID first.'; return; }
+  try { await getToken(true); settings.driveOn = true; saveSettings(); showDrive(); await fetchEmail(); await sync(true); }
+  catch (e) { $('#driveWho').textContent = 'Could not connect: ' + e.message; }
+};
+$('#bSync').onclick = () => sync(true);
+showDrive();
 
 syncSettings(); applyTheme();
 (async () => {
