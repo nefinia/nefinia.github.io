@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Reader</title>
+<style>
+:root{--bg:#fbf8f3;--fg:#222;--muted:#777;--line:#e3ddd2;--accent:#3f6f6a;--card:#f3eee5}
+body.sepia{--bg:#f1e7d0;--fg:#3b2f1e;--muted:#7a6a52;--line:#dccfb0;--accent:#7a5c2e;--card:#eadcbc}
+body.dark{--bg:#161616;--fg:#ddd;--muted:#8a8a8a;--line:#2c2c2c;--accent:#7fb8b0;--card:#222}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+button{font:inherit;color:var(--fg);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:active{background:var(--card)}
+button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+button.small{padding:3px 9px;font-size:14px}
+input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;width:100%}
+#app{display:flex;flex-direction:column;height:100%}
+header,footer{display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top))}
+footer{padding-bottom:max(8px,env(safe-area-inset-bottom));justify-content:space-between}
+header #title{flex:1;text-align:center;color:var(--muted);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;position:relative;min-height:0}
+#viewer{position:absolute;inset:0 8px}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:30px}
+#pct{color:var(--muted);font-size:13px;min-width:38px;text-align:center}
+.panel{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;flex-direction:column}
+.panel.open{display:flex}
+.panel>.top{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+.panel>.top h2{margin:0;font-size:17px;font-weight:600}
+.panel>.body{flex:1;overflow:auto;padding:14px}
+.row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
+.grow{flex:1;text-align:left}
+label{display:block;margin:14px 0 4px;color:var(--muted);font-size:14px}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--card);border-top:1px solid var(--line);border-radius:14px 14px 0 0;padding:14px 16px;box-shadow:0 -6px 24px rgba(0,0,0,.12);display:none;max-height:60vh;overflow:auto}
+#sheet.open{display:block}
+#shTitle{font-weight:600;margin-bottom:6px;color:var(--muted);font-size:14px}
+#shTr{font-size:20px;margin-bottom:6px;white-space:pre-wrap}
+#shMean,#shNote,#shExtra{margin-bottom:8px;white-space:pre-wrap}
+#shNote{color:var(--muted);font-size:14px}
+#shBtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.msg{margin:0 0 12px;padding:10px 12px;border-radius:12px;white-space:pre-wrap}
+.msg.user{background:var(--card);margin-left:30px}
+.msg.ai{border:1px solid var(--line);margin-right:20px}
+#askBar{display:flex;gap:8px;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#askBar textarea{resize:none;height:44px}
+.vocab{border-bottom:1px solid var(--line);padding:10px 0}
+.vocab b{font-size:17px}
+.vocab small{color:var(--muted);display:block;margin-top:2px}
+.muted{color:var(--muted);font-size:14px}
+</style>
+</head>
+<body class="light">
+<div id="app">
+  <header>
+    <button id="bLib">Library</button>
+    <div id="title"></div>
+    <button id="bSet">Settings</button>
+  </header>
+  <main>
+    <div id="viewer"></div>
+    <div id="empty">Open the library and add an EPUB book.<br>Tap a word, or select a phrase, to see what it means.</div>
+  </main>
+  <footer>
+    <button id="prev">‹</button>
+    <button id="bPage">Translate page</button>
+    <button id="bAsk">Ask</button>
+    <button id="bWords">Words</button>
+    <span id="pct"></span>
+    <button id="next">›</button>
+  </footer>
+</div>
+
+<section id="sheet">
+  <div id="shTitle"></div>
+  <div id="shTr"></div>
+  <div id="shMean"></div>
+  <div id="shNote"></div>
+  <div id="shExtra"></div>
+  <div id="shBtns"></div>
+</section>
+
+<section id="lib" class="panel">
+  <div class="top"><h2>Library</h2><button data-close>Close</button></div>
+  <div class="body">
+    <div class="row"><input type="file" id="file" accept=".epub,application/epub+zip"></div>
+    <p class="muted">Books stay in this browser. Only EPUB files without DRM will open.</p>
+    <div id="libList"></div>
+  </div>
+</section>
+
+<section id="ask" class="panel">
+  <div class="top"><h2 id="askTitle">Ask about this book</h2><button data-close>Close</button></div>
+  <div class="body">
+    <div class="row"><label style="margin:0;display:flex;gap:8px;align-items:center;color:var(--fg)"><input type="checkbox" id="spoil" style="width:auto"> Allow spoilers (whole book)</label></div>
+    <p class="muted" id="askHint">By default it only reads up to the page you are on.</p>
+    <div id="msgs"></div>
+  </div>
+  <div id="askBar"><textarea id="q" placeholder="Who is this character? What does this refer to?"></textarea><button class="primary" id="send">Ask</button></div>
+</section>
+
+<section id="words" class="panel">
+  <div class="top"><h2>Saved words</h2><div class="row" style="margin:0"><button class="small" id="exp">Export CSV</button><button data-close>Close</button></div></div>
+  <div class="body" id="wordList"></div>
+</section>
+
+<section id="set" class="panel">
+  <div class="top"><h2>Settings</h2><button data-close>Close</button></div>
+  <div class="body">
+    <label>Translate into</label>
+    <input id="sLang" list="langs"><datalist id="langs"><option>English</option><option>Español</option><option>Français</option><option>Italiano</option><option>Deutsch</option><option>Português</option></datalist>
+    <label>Theme</label>
+    <select id="sTheme"><option value="light">Light</option><option value="sepia">Sepia</option><option value="dark">Dark</option></select>
+    <label>Text size</label>
+    <div class="row"><button id="sMinus">A−</button><button id="sPlus">A+</button><span class="muted" id="sSize"></span></div>
+    <label>Anthropic API key (stays in this browser)</label>
+    <input id="sKey" type="password" placeholder="sk-ant-...">
+    <label>Or your Worker address (hides the key, use this if you share the app)</label>
+    <input id="sWorker" placeholder="https://reader-proxy.yourname.workers.dev">
+    <label>Model for quick lookups</label>
+    <input id="sFast">
+    <label>Model for questions</label>
+    <input id="sSmart">
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs@0.3.93/dist/epub.min.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const settings = Object.assign({ lang: 'English', key: '', worker: '', fast: 'claude-haiku-5-5', smart: 'claude-sonnet-5-5', theme: 'light', size: 110 }, LS.get('settings', {}));
+const saveSettings = () => LS.set('settings', settings);
+
+// ---------- storage for books ----------
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('reader', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('books', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function tx(mode, fn) {
+  const db = await dbp;
+  return new Promise((res, rej) => {
+    const t = db.transaction('books', mode);
+    const r = fn(t.objectStore('books'));
+    t.oncomplete = () => res(r && r.result);
+    t.onerror = () => rej(t.error);
+  });
+}
+
+// ---------- state ----------
+let book = null, rendition = null, cur = null, lastLoc = null;
+let ignoreSel = false, reqId = 0, curSel = null, chat = [];
+const sectionCache = new Map();
+
+// ---------- panels ----------
+function openPanel(id) { closePanels(); $('#' + id).classList.add('open'); }
+function closePanels() { document.querySelectorAll('.panel').forEach(p => p.classList.remove('open')); }
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = closePanels);
+$('#bLib').onclick = () => { renderLib(); openPanel('lib'); };
+$('#bSet').onclick = () => openPanel('set');
+$('#bAsk').onclick = () => { if (!book) return; closeSheet(); openPanel('ask'); };
+$('#bWords').onclick = () => { renderWords(); openPanel('words'); };
+function closeSheet() { $('#sheet').classList.remove('open'); }
+
+// ---------- library ----------
+async function renderLib() {
+  const books = (await tx('readonly', s => s.getAll())) || [];
+  const box = $('#libList'); box.innerHTML = '';
+  if (!books.length) box.append(el('p', 'muted', 'No books yet.'));
+  books.forEach(b => {
+    const row = el('div', 'row');
+    const t = el('button', 'grow', b.title + (b.author ? ' · ' + b.author : ''));
+    t.onclick = () => { openBook(b.id); closePanels(); };
+    const d = el('button', 'small', 'Delete');
+    d.onclick = async () => { if (confirm('Delete this book from this browser?')) { await tx('readwrite', s => s.delete(b.id)); renderLib(); } };
+    row.append(t, d); box.append(row);
+  });
+}
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = await f.arrayBuffer();
+    const b = ePub(data.slice(0));
+    await b.ready;
+    const md = await b.loaded.metadata;
+    const rec = { id: crypto.randomUUID(), title: md.title || f.name.replace(/\.epub$/i, ''), author: md.creator || '', data };
+    await tx('readwrite', s => s.put(rec));
+    try { b.destroy(); } catch {}
+    openBook(rec.id); closePanels();
+  } catch (err) { alert('Could not read this file. Is it an EPUB without DRM?'); }
+  e.target.value = '';
+};
+
+// ---------- reader ----------
+const THEMES = { light: ['#fbf8f3', '#222'], sepia: ['#f1e7d0', '#3b2f1e'], dark: ['#161616', '#ddd'] };
+function applyTheme() {
+  document.body.className = settings.theme;
+  if (!rendition) return;
+  const T = THEMES[settings.theme] || THEMES.light;
+  rendition.themes.override('color', T[1], true);
+  rendition.themes.override('background', T[0], true);
+  rendition.themes.override('line-height', '1.6', true);
+  rendition.themes.fontSize(settings.size + '%');
+}
+
+async function openBook(id) {
+  const rec = await tx('readonly', s => s.get(id));
+  if (!rec) return;
+  if (book) { try { book.destroy(); } catch {} }
+  $('#viewer').innerHTML = ''; $('#empty').style.display = 'none';
+  sectionCache.clear(); chat = []; $('#msgs').innerHTML = ''; lastLoc = null; $('#pct').textContent = '';
+  cur = rec; $('#title').textContent = rec.title;
+  book = ePub(rec.data.slice(0));
+  rendition = book.renderTo('viewer', { width: '100%', height: '100%', flow: 'paginated', spread: 'none' });
+  rendition.hooks.content.register(wire);
+  applyTheme();
+  rendition.on('relocated', loc => {
+    lastLoc = loc; LS.set('pos:' + cur.id, loc.start.cfi); updatePct();
+  });
+  await rendition.display(LS.get('pos:' + id) || undefined);
+  book.ready.then(() => book.locations.generate(1600)).then(updatePct).catch(() => {});
+}
+function updatePct() {
+  try {
+    if (lastLoc && book.locations.length()) $('#pct').textContent = Math.round(book.locations.percentageFromCfi(lastLoc.start.cfi) * 100) + '%';
+  } catch {}
+}
+const next = () => rendition && rendition.next();
+const prev = () => rendition && rendition.prev();
+$('#next').onclick = next; $('#prev').onclick = prev;
+document.addEventListener('keydown', e => { if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev(); });
+
+// ---------- tapping words and selecting phrases ----------
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+function wire(contents) {
+  const doc = contents.document;
+  let x0 = 0;
+  doc.addEventListener('keydown', e => { if (e.key === 'ArrowRight') next(); if (e.key === 'ArrowLeft') prev(); });
+  doc.addEventListener('touchstart', e => { x0 = e.changedTouches[0].clientX; }, { passive: true });
+  doc.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - x0;
+    if (Math.abs(dx) > 60) { dx < 0 ? next() : prev(); }
+  }, { passive: true });
+  doc.addEventListener('click', e => {
+    if (e.target.closest && e.target.closest('a')) return;
+    const sel = doc.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    const r = wordRangeAt(doc, e.clientX, e.clientY);
+    if (!r) { closeSheet(); return; }
+    const sentence = sentenceAround(r);
+    ignoreSel = true; setTimeout(() => ignoreSel = false, 1100);
+    const s = doc.getSelection(); s.removeAllRanges(); s.addRange(r);
+    lookup(r.toString(), sentence);
+  });
+  doc.addEventListener('selectionchange', debounce(() => {
+    if (ignoreSel) return;
+    const s = doc.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return;
+    const t = s.toString().trim();
+    if (t.length > 1) lookup(t, sentenceAround(s.getRangeAt(0)));
+  }, 650));
+}
+
+function wordRangeAt(doc, x, y) {
+  let r = null;
+  if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y);
+  else if (doc.caretPositionFromPoint) {
+    const p = doc.caretPositionFromPoint(x, y);
+    if (p) { r = doc.createRange(); r.setStart(p.offsetNode, p.offset); r.collapse(true); }
+  }
+  if (!r) return null;
+  const n = r.startContainer;
+  if (n.nodeType !== 3) return null;
+  const t = n.textContent, isW = c => /[\p{L}\p{M}\p{N}'’-]/u.test(c);
+  let s = r.startOffset, e = s;
+  while (s > 0 && isW(t[s - 1])) s--;
+  while (e < t.length && isW(t[e])) e++;
+  if (s === e) return null;
+  const w = doc.createRange(); w.setStart(n, s); w.setEnd(n, e);
+  return w;
+}
+
+function sentenceAround(range) {
+  try {
+    const doc = range.startContainer.ownerDocument;
+    const node = range.startContainer;
+    const elem = node.nodeType === 3 ? node.parentElement : node;
+    const block = elem.closest('p,li,blockquote,h1,h2,h3,h4,div') || elem;
+    const pre = doc.createRange(); pre.selectNodeContents(block); pre.setEnd(node, range.startOffset);
+    const text = block.textContent;
+    const i = pre.toString().length, j = i + range.toString().length;
+    let a = i; while (a > 0 && !(/\s/.test(text[a - 1]) && /[.!?…»"”]/.test(text[a - 2] || ''))) a--;
+    let b = j; while (b < text.length && !/[.!?…]/.test(text[b])) b++;
+    b = Math.min(text.length, b + 1);
+    let s = text.slice(a, b).trim();
+    if (s.length > 700) s = text.slice(Math.max(0, i - 300), j + 300).trim();
+    return s;
+  } catch { return ''; }
+}
+
+// ---------- AI calls ----------
+async function llm({ model, system, messages, max = 600 }) {
+  const body = { model, max_tokens: max, system, messages };
+  let url = 'https://api.anthropic.com/v1/messages';
+  const headers = { 'content-type': 'application/json' };
+  if (settings.worker) url = settings.worker;
+  else {
+    if (!settings.key) throw new Error('Add your API key in Settings first.');
+    headers['x-api-key'] = settings.key;
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  }
+  const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Error ' + r.status));
+  return (j.content || []).map(c => c.text || '').join('').trim();
+}
+
+const cache = LS.get('cache', {});
+function cacheSet(k, v) {
+  cache[k] = v; const keys = Object.keys(cache);
+  if (keys.length > 400) keys.slice(0, 100).forEach(x => delete cache[x]);
+  LS.set('cache', cache);
+}
+
+async function lookupLLM(text, sentence) {
+  const key = settings.lang + '|' + text + '|' + sentence;
+  if (cache[key]) return cache[key];
+  const system = `You help someone read a book in another language. Reply with JSON only, no other text:
+{"translation":"...","meaning":"...","note":"..."}
+Target language: ${settings.lang}.
+translation: the selected text translated into ${settings.lang} (if it is already in ${settings.lang}, give a short synonym or paraphrase).
+meaning: what it means in this exact sentence, one or two plain sentences in ${settings.lang}. Explain idioms, jokes or old words.
+note: optional and very short (grammar, origin, culture). Empty string if nothing useful.`;
+  const out = await llm({ model: settings.fast, system, max: 400, messages: [{ role: 'user', content: `Selected: ${text}\nSentence: ${sentence}` }] });
+  let res;
+  try { res = JSON.parse(out.match(/\{[\s\S]*\}/)[0]); } catch { res = { translation: out, meaning: '', note: '' }; }
+  cacheSet(key, res);
+  return res;
+}
+
+// ---------- the bottom sheet ----------
+function setSheet(title, tr, mean, note, extra) {
+  $('#shTitle').textContent = title; $('#shTr').textContent = tr || '';
+  $('#shMean').textContent = mean || ''; $('#shNote').textContent = note || ''; $('#shExtra').textContent = extra || '';
+  $('#sheet').style.bottom = document.querySelector('footer').offsetHeight + 'px';
+  $('#sheet').classList.add('open');
+}
+function setButtons(list) {
+  const box = $('#shBtns'); box.innerHTML = '';
+  list.forEach(([label, fn, cls]) => { const b = el('button', cls || '', label); b.onclick = () => fn(b); box.append(b); });
+}
+
+async function lookup(text, sentence) {
+  text = text.replace(/\s+/g, ' ').trim();
+  if (!text || text.length > 400) return;
+  const id = ++reqId; curSel = { text, sentence };
+  setSheet(text, '…'); setButtons([]);
+  try {
+    const r = await lookupLLM(text, sentence);
+    if (id !== reqId) return;
+    curSel.res = r;
+    setSheet(text, r.translation, r.meaning, r.note);
+    const saved = LS.get('vocab', []).some(v => v.text === text && v.book === cur.title);
+    setButtons([
+      [saved ? 'Saved' : 'Save', b => { saveWord(); b.textContent = 'Saved'; }, 'primary'],
+      ['Translate sentence', translateSentence],
+      ['Ask about this', () => { $('#q').value = `About "${text}" in this passage: `; closeSheet(); openPanel('ask'); $('#q').focus(); }]
+    ]);
+  } catch (e) {
+    if (id !== reqId) return;
+    setSheet(text, '', 'Error: ' + e.message);
+    setButtons([['Settings', () => openPanel('set')]]);
+  }
+}
+
+async function translateSentence(btn) {
+  if (!curSel) return; const id = reqId;
+  btn.textContent = '…';
+  try {
+    const t = await llm({ model: settings.fast, max: 500, system: `Translate into ${settings.lang}. Output only the translation.`, messages: [{ role: 'user', content: curSel.sentence }] });
+    if (id === reqId) { $('#shExtra').textContent = curSel.sentence + '\n\n' + t; btn.remove(); }
+  } catch (e) { $('#shExtra').textContent = 'Error: ' + e.message; btn.textContent = 'Translate sentence'; }
+}
+
+function saveWord() {
+  if (!curSel || !curSel.res) return;
+  const v = LS.get('vocab', []);
+  if (v.some(x => x.text === curSel.text && x.book === cur.title)) return;
+  v.unshift({ text: curSel.text, translation: curSel.res.translation, meaning: curSel.res.meaning, sentence: curSel.sentence, book: cur.title, lang: settings.lang, t: Date.now() });
+  LS.set('vocab', v);
+}
+
+// ---------- translate the whole page ----------
+$('#bPage').onclick = async () => {
+  if (!book || !rendition.currentLocation()) return;
+  const id = ++reqId; setSheet('This page', 'Translating…'); setButtons([]);
+  try {
+    const loc = rendition.currentLocation();
+    const a = await book.getRange(loc.start.cfi), b = await book.getRange(loc.end.cfi);
+    const r = a.cloneRange();
+    if (a.startContainer.ownerDocument === b.startContainer.ownerDocument) r.setEnd(b.endContainer, b.endOffset);
+    else r.setEndAfter(a.startContainer.ownerDocument.body.lastChild);
+    const text = r.toString().trim().slice(0, 5000);
+    if (!text) throw new Error('No text on this page.');
+    const t = await llm({ model: settings.fast, max: 2000, system: `Translate into ${settings.lang}. Keep paragraph breaks. Output only the translation.`, messages: [{ role: 'user', content: text }] });
+    if (id !== reqId) return;
+    $('#shTr').style.fontSize = '16px'; setSheet('This page', t);
+    setButtons([['Close', closeSheet]]);
+    setTimeout(() => $('#shTr').style.fontSize = '', 0);
+  } catch (e) { setSheet('This page', '', 'Error: ' + e.message); }
+};
+
+// ---------- ask the book (only what you have read) ----------
+async function sectionText(i) {
+  if (sectionCache.has(i)) return sectionCache.get(i);
+  let t = '';
+  try {
+    const sec = book.spine.get(i);
+    const root = await sec.load(book.load.bind(book));
+    const body = root.querySelector ? root.querySelector('body') : null;
+    t = (body || root).textContent.replace(/\s+/g, ' ').trim();
+    sec.unload();
+  } catch {}
+  sectionCache.set(i, t);
+  return t;
+}
+async function currentPartial(loc) {
+  try {
+    const r = await book.getRange(loc.end.cfi);
+    const doc = r.startContainer.ownerDocument;
+    const pre = doc.createRange(); pre.setStart(doc.body, 0); pre.setEnd(r.endContainer, r.endOffset);
+    return pre.toString().replace(/\s+/g, ' ').trim();
+  } catch { return ''; }
+}
+async function bookTextSoFar(all) {
+  const loc = rendition.currentLocation();
+  if (!loc) throw new Error('Open a page first.');
+  const idx = loc.start.index, n = book.spine.items.length, last = all ? n - 1 : idx;
+  const parts = [];
+  for (let i = 0; i <= last; i++) parts.push(!all && i === idx ? await currentPartial(loc) : await sectionText(i));
+  return parts.join('\n\n');
+}
+function pickExcerpts(text, q) {
+  const tail = text.slice(-3500);
+  const head = text.slice(0, Math.max(0, text.length - 3500));
+  const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || [])];
+  if (!terms.length || !head) return 'Most recent text:\n' + tail;
+  const chunks = []; for (let i = 0; i < head.length; i += 1000) { const t = head.slice(i, i + 1200); chunks.push({ i, t, l: t.toLowerCase() }); }
+  const df = {}; terms.forEach(w => df[w] = chunks.filter(c => c.l.includes(w)).length);
+  chunks.forEach(c => { c.s = terms.reduce((s, w) => { const tf = c.l.split(w).length - 1; return s + (tf ? (1 + Math.log(tf)) * Math.log(1 + chunks.length / (1 + df[w])) : 0); }, 0); });
+  const top = chunks.filter(c => c.s > 0).sort((a, b) => b.s - a.s).slice(0, 8).sort((a, b) => a.i - b.i);
+  return (top.length ? 'Relevant earlier passages:\n' + top.map(c => c.t).join('\n[…]\n') + '\n\n' : '') + 'Most recent text:\n' + tail;
+}
+
+function addMsg(role, text) { const m = el('div', 'msg ' + role, text); $('#msgs').append(m); m.scrollIntoView({ block: 'end' }); return m; }
+async function sendAsk() {
+  const q = $('#q').value.trim(); if (!q || !book) return;
+  $('#q').value = ''; addMsg('user', q); const pending = addMsg('ai', '…');
+  try {
+    const all = $('#spoil').checked;
+    const ctx = pickExcerpts(await bookTextSoFar(all), q);
+    const system = `You are a reading companion for the book "${cur.title}"${cur.author ? ' by ' + cur.author : ''}.
+You only see excerpts from the book${all ? '' : ' up to the point where the reader currently is'}.
+${all ? 'The reader allows spoilers.' : 'Do not reveal or hint at anything that happens after those excerpts, even if you know this book from elsewhere.'}
+Base your answer on the excerpts. If they do not contain the answer, say so. You may use general knowledge for things outside the story (words, history, places).
+Answer in ${settings.lang} unless asked otherwise. Keep it short and plain.`;
+    const msgs = [...chat.slice(-6), { role: 'user', content: `Excerpts:\n${ctx}\n\nQuestion: ${q}` }];
+    const a = await llm({ model: settings.smart, system, messages: msgs, max: 900 });
+    pending.textContent = a; chat.push({ role: 'user', content: q }, { role: 'assistant', content: a });
+  } catch (e) { pending.textContent = 'Error: ' + e.message; }
+}
+$('#send').onclick = sendAsk;
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAsk(); } });
+
+// ---------- saved words ----------
+function renderWords() {
+  const box = $('#wordList'); box.innerHTML = '';
+  const v = LS.get('vocab', []);
+  if (!v.length) box.append(el('p', 'muted', 'Nothing saved yet. Tap a word, then Save.'));
+  v.forEach((w, i) => {
+    const d = el('div', 'vocab');
+    const top = el('div', 'row'); const b = el('b', 'grow', w.text + '  →  ' + w.translation);
+    const x = el('button', 'small', 'Remove'); x.onclick = () => { v.splice(i, 1); LS.set('vocab', v); renderWords(); };
+    top.append(b, x); d.append(top);
+    if (w.meaning) d.append(el('div', '', w.meaning));
+    d.append(el('small', '', '“' + w.sentence + '”  ·  ' + w.book));
+    box.append(d);
+  });
+}
+$('#exp').onclick = () => {
+  const q = s => '"' + String(s || '').replace(/"/g, '""') + '"';
+  const csv = LS.get('vocab', []).map(w => [w.text, w.translation + (w.meaning ? ' — ' + w.meaning : ''), w.sentence, w.book].map(q).join(',')).join('\n');
+  const a = el('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'words.csv'; a.click();
+};
+
+// ---------- settings ----------
+function syncSettings() {
+  $('#sLang').value = settings.lang; $('#sTheme').value = settings.theme; $('#sKey').value = settings.key;
+  $('#sWorker').value = settings.worker; $('#sFast').value = settings.fast; $('#sSmart').value = settings.smart; $('#sSize').textContent = settings.size + '%';
+}
+[['sLang', 'lang'], ['sKey', 'key'], ['sWorker', 'worker'], ['sFast', 'fast'], ['sSmart', 'smart']].forEach(([id, k]) => {
+  $('#' + id).addEventListener('change', e => { settings[k] = e.target.value.trim(); saveSettings(); });
+});
+$('#sTheme').onchange = e => { settings.theme = e.target.value; saveSettings(); applyTheme(); };
+$('#sPlus').onclick = () => { settings.size = Math.min(200, settings.size + 10); saveSettings(); applyTheme(); syncSettings(); };
+$('#sMinus').onclick = () => { settings.size = Math.max(70, settings.size - 10); saveSettings(); applyTheme(); syncSettings(); };
+
+syncSettings(); applyTheme();
+(async () => {
+  const books = (await tx('readonly', s => s.getAll())) || [];
+  if (!books.length) { renderLib(); openPanel('lib'); }
+  else { const last = LS.get('last'); openBook((books.find(b => b.id === last) || books[0]).id); }
+})();
+window.addEventListener('beforeunload', () => { if (cur) LS.set('last', cur.id); });
+document.addEventListener('visibilitychange', () => { if (cur) LS.set('last', cur.id); });
+</script>
+</body>
+</html>
