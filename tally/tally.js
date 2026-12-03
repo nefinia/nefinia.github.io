@@ -17,7 +17,7 @@ const TALLY={url:TALLY_TAG.dataset.url||"https://moc7-ask.sofiag-gallego.workers
   // data-* attributes worth counting; values are kept only for keys whose values are UI names
   keys:["ev","act","tab","go","rate","theme"],
   withValue:new Set(["act","tab","go","theme","rate"]),
-  off:(()=>{try{return navigator.globalPrivacyControl===true||navigator.doNotTrack==="1"||window.doNotTrack==="1"}catch(e){return false}})()};
+  off:(()=>{try{return navigator.globalPrivacyControl===true||navigator.doNotTrack==="1"||window.doNotTrack==="1"||navigator.webdriver===true||/bot|crawl|spider|headless|lighthouse|preview|facebookexternalhit|slurp/i.test(navigator.userAgent||"")||localStorage.getItem("tally.off")==="1"}catch(e){return false}})()};
 window.__tally=TALLY;
 TALLY.track=function(name){if(TALLY.off||!TALLY.url)return;name=String(name).toLowerCase().replace(/[^a-z0-9:_.\-]/g,"").slice(0,48);if(!name)return;TALLY.q[name]=(TALLY.q[name]||0)+1;TALLY.n++;if(TALLY.n>=40)TALLY.flush()};
 TALLY.flush=function(start){if(TALLY.off||!TALLY.url)return;if(!TALLY.n&&!start)return;const body=JSON.stringify({app:TALLY.app,ev:TALLY.q,start:!!start});TALLY.q={};TALLY.n=0;

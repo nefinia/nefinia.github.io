@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Do not count my visits</title><meta name="robots" content="noindex">
+<style>body{font:17px/1.6 system-ui,sans-serif;background:#0b0d17;color:#e8e8f0;max-width:34rem;margin:12vh auto;padding:0 20px}button{font:inherit;padding:.6em 1.2em;border-radius:999px;border:1px solid #6b7bd6;background:none;color:inherit;cursor:pointer}p.s{color:#9aa3c7}</style>
+</head><body>
+<h1>Visit counting</h1>
+<p>Tally counts visits anonymously, without cookies. Use this to leave your own visits out, on this browser only.</p>
+<p class="s" id="st"></p>
+<p><button id="b"></button></p>
+<script>
+var st=document.getElementById("st"),b=document.getElementById("b");
+function get(){try{return localStorage.getItem("tally.off")==="1"}catch(e){return false}}
+function draw(){var o=get();st.textContent=o?"This browser is not counted.":"This browser is counted.";b.textContent=o?"Count my visits again":"Do not count my visits"}
+b.onclick=function(){try{if(get())localStorage.removeItem("tally.off");else localStorage.setItem("tally.off","1")}catch(e){}draw()};
+draw();
+</script></body></html>
