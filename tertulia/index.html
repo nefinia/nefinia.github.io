@@ -13,11 +13,21 @@ p{margin:.35rem 0;white-space:pre-wrap;overflow-wrap:anywhere}.mute{color:var(--
 .row{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem .9rem;margin:.6rem 0}
 .hijo{margin-left:.5rem;padding-left:.7rem;border-left:2px solid var(--line)}h3{margin:0;font-size:1.02rem;cursor:pointer}
+.portada{text-align:center;padding:1.2rem 0 .4rem}.portada h1{font-size:2.6rem;margin:.3rem 0 0}.portada p{font-family:Georgia,serif;font-style:italic;font-size:1.1rem;color:var(--mute)}
+.mesa{width:120px;height:120px}.pasos{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));margin:1rem 0}
+.paso{border-radius:14px;padding:.8rem .9rem;background:var(--soft)}.paso b{display:block;font-family:Georgia,serif;font-size:1.05rem}
+.espacios{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:.6rem 0 1.4rem}.esp{border:1px solid var(--line);border-top:5px solid var(--c);background:var(--card);border-radius:12px;padding:.6rem .7rem;font-size:.9rem}.esp b{display:block}
+form.card{padding:1rem;border-radius:16px}.card.tema{border-left:5px solid var(--c)}h2{margin:.9rem 0 .3rem}
+.barra{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:.6rem;margin-bottom:.8rem}.barra strong{font:700 1.5rem Georgia,serif;cursor:pointer}
+button.esp{text-align:left;color:var(--ink)}button.esp.on{background:var(--soft);border-color:var(--c);color:var(--ink)}.grande{width:100%;padding:.8rem;font-size:1.05rem;margin:.2rem 0}button.idea{display:block;width:100%;text-align:left;margin:.4rem 0;padding:.7rem .9rem}
+.pasos{display:block}.paso{background:none;padding:.3rem 0}.paso b{display:inline;margin-right:.4rem}.chips{text-align:center;margin:.4rem 0 1rem}.chips span{display:inline-block;margin:.2rem .5rem;color:var(--c);font-family:Georgia,serif}
 </style></head><body><main id="app">Abriendo…</main>
 <script src="config.js"></script>
 <script>
 const ESPACIOS={proposito:"Propósito",inteligencia:"Inteligencia colectiva",herramientas:"Herramientas",sobremesa:"Sobremesa"};
 const app=document.getElementById("app");
+const TONOS={proposito:"#c0603c",inteligencia:"#3f7f8f",herramientas:"#7a6aa8",sobremesa:"#b8892f"};
+const SOBRE={proposito:"Para qué estamos aquí",inteligencia:"Cómo pensamos juntos",herramientas:"Lo que usamos y probamos",sobremesa:"Todo lo demás"};
 const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c.filter(x=>x!=null));return e};
 const btn=(t,f,c)=>el("button",{type:"button",textContent:t,onclick:f,className:c||""});
 const inp=(ph,p={},t="input")=>el(t,{placeholder:ph,ariaLabel:ph,...p});
@@ -35,8 +45,13 @@ async function hacer(f){try{await f()}catch(e){if(e.s===401){yo=null;ficha.set("
 async function ir(v){ver={...ver,...v};aviso="";sucio=false;await hacer(async()=>{await carga();render();scrollTo(0,0)})}
 function puerta(nuevo){
  const c=inp("Correo",{type:"email",autocomplete:"email"}),k=inp("Contraseña",{type:"password",autocomplete:nuevo?"new-password":"current-password"}),n=inp("Tu nombre"),g=inp("Código del grupo"),a=el("p",{className:"mute"});
- app.replaceChildren(el("h1",{textContent:"Tertulia"}),el("form",{onsubmit:async e=>{e.preventDefault();try{const r=await api(nuevo?"/registro":"/entrar",{correo:c.value,clave:k.value,nombre:n.value,codigo:g.value.trim()});ficha.set(r.token);ir({p:"lista",esp:""})}catch(x){a.textContent=x.message}}},
-  nuevo?n:null,c,k,nuevo?g:null,el("div",{className:"row"},el("button",{className:"p",textContent:nuevo?"Crear cuenta":"Entrar"}),btn(nuevo?"Ya tengo cuenta":"Soy nuevo",()=>puerta(!nuevo))),a))}
+ const portada=el("div",{className:"portada"});
+ portada.innerHTML='<svg class="mesa" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="27" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="60" cy="16" r="11" fill="#c0603c"/><circle cx="104" cy="60" r="11" fill="#3f7f8f"/><circle cx="60" cy="104" r="11" fill="#7a6aa8"/><circle cx="16" cy="60" r="11" fill="#b8892f"/></svg><h1>Tertulia</h1><p>Una mesa para conversar con calma entre disciplinas.</p>';
+ const paso=(t,d)=>el("div",{className:"paso"},el("b",{textContent:t}),d);
+ app.replaceChildren(portada,el("div",{className:"pasos"},paso("Propón un tema","Una pregunta, una lectura, algo que te ronda."),paso("Conversa en el hilo","Responde, replica y apoya lo que te hizo pensar."),paso("Trae tu IA","Copia el hilo, piénsalo con ella y vuelve con lo tuyo.")),
+  el("p",{className:"chips"},...Object.entries(ESPACIOS).map(([k,t])=>{const d=el("span",{textContent:t});d.style.setProperty("--c",TONOS[k]);return d})),
+  el("h2",{textContent:nuevo?"Toma asiento":"Entra a la mesa"}),el("form",{className:"card",onsubmit:async e=>{e.preventDefault();try{const r=await api(nuevo?"/registro":"/entrar",{correo:c.value,clave:k.value,nombre:n.value,codigo:g.value.trim()});ficha.set(r.token);ir({p:"lista",esp:""})}catch(x){a.textContent=x.message}}},
+  nuevo?n:null,c,k,nuevo?g:null,el("div",{className:"row"},el("button",{className:"p",textContent:nuevo?"Crear cuenta":"Entrar"}),btn(nuevo?"Ya tengo cuenta":"Soy nuevo",()=>{puerta(!nuevo);document.querySelector("form").scrollIntoView()})),a))}
 function voto(item){const l=D.apoyos.filter(a=>a.item===item),mio=l.some(a=>a.autor===yo.id);
  return btn("▲ "+l.length,async()=>{await hacer(async()=>{await api("/apoyos",{item});await carga();render()})},mio?"on":"")}
 function caja(tema,padre,ph){
@@ -48,18 +63,26 @@ function mensaje(r,niv){
   el("div",{className:"row"},voto(r.id),btn("Responder",()=>hueco.replaceChildren(caja(r.tema,r.id,"Tu réplica"))),r.autor===yo.id?borrar("respuestas",r.id,{}):null),hueco);
  D.resp.filter(x=>x.padre===r.id).forEach(x=>d.append(el("div",{className:niv<3?"hijo":""},mensaje(x,niv+1))));return d}
 function fila(t){const n=D.resp.filter(r=>r.tema===t.id).length;
- return el("div",{className:"card"},el("h3",{tabIndex:0,textContent:t.titulo,onclick:()=>ir({p:"hilo",id:t.id}),onkeydown:e=>{if(e.key==="Enter")ir({p:"hilo",id:t.id})}}),el("div",{className:"mute",textContent:ESPACIOS[t.espacio]+" · "+quien(t.autor)+" · "+hace(t.creado)+" · "+n+(n===1?" respuesta":" respuestas")}))}
+ const f=el("div",{className:"card tema"},el("h3",{tabIndex:0,textContent:t.titulo,onclick:()=>ir({p:"hilo",id:t.id}),onkeydown:e=>{if(e.key==="Enter")ir({p:"hilo",id:t.id})}}),el("div",{className:"mute",textContent:ESPACIOS[t.espacio]+" · "+quien(t.autor)+" · "+hace(t.creado)+" · "+n+(n===1?" respuesta":" respuestas")}));f.style.setProperty("--c",TONOS[t.espacio]||"var(--acc)");return f}
 function render(){
  if(!yo)return;
- const nav=el("div",{className:"row"},...[["","Todo"],...Object.entries(ESPACIOS)].map(([k,t])=>btn(t,()=>ir({p:"lista",esp:k}),ver.p==="lista"&&ver.esp===k?"on":"")),btn("Para ti",()=>ir({p:"tuyo"}),ver.p==="tuyo"?"on":""),btn("Salir",async()=>{try{await api("/salir",{})}catch{}ficha.set("");location.reload()}));
- const m=el("div");app.replaceChildren(el("h1",{textContent:"Tertulia"}),nav,el("p",{className:"mute",textContent:aviso}),m);
- if(ver.p==="lista"){const b=inp("Buscar"),l=el("div");
+ const inicio=()=>ir({p:"lista",esp:""});
+ const barra=el("div",{className:"barra"},el("strong",{textContent:"Tertulia",tabIndex:0,onclick:inicio,onkeydown:e=>{if(e.key==="Enter")inicio()}}),
+  el("div",{className:"row"},el("span",{textContent:"Hola, "+yo.nombre}),btn("Cerrar sesión",async()=>{try{await api("/salir",{})}catch{}ficha.set("");yo=null;puerta()})));
+ const nav=el("div",{className:"row"},btn("Inicio",inicio,ver.p==="lista"&&!ver.esp?"on":""),btn("Respuestas para ti",()=>ir({p:"tuyo"}),ver.p==="tuyo"?"on":""));
+ const m=el("div");app.replaceChildren(barra,nav,el("p",{className:"mute",textContent:aviso}),m);
+ if(ver.p==="lista"){const b=inp("Buscar en los temas"),l=el("div");
+  const proponer=titulo=>{ver.p="nuevo";ver.titulo=titulo||"";render();scrollTo(0,0)};
+  const tejas=el("div",{className:"espacios"},...Object.entries(ESPACIOS).map(([k,t])=>{const n=D.temas.filter(x=>x.espacio===k).length;
+   const d=el("button",{type:"button",className:"esp"+(ver.esp===k?" on":""),onclick:()=>ir({p:"lista",esp:ver.esp===k?"":k})},el("b",{textContent:t}),SOBRE[k],el("div",{className:"mute",textContent:n+(n===1?" tema":" temas")}));d.style.setProperty("--c",TONOS[k]);return d}));
+  const vacio=()=>el("div",{},el("h2",{textContent:"La mesa está puesta"}),el("p",{className:"mute",textContent:"Toca una pregunta para empezar, o escribe la tuya."}),
+   ...["¿Qué te gustaría que pasara en el diplomado?","¿Cuándo has pensado mejor en grupo que a solas?","¿Qué estás leyendo que valga la pena conversar?"].map(q=>btn(q,()=>proponer(q),"idea")));
   const pinta=()=>{const q=b.value.toLowerCase(),ult=t=>[t.creado,...D.resp.filter(r=>r.tema===t.id).map(r=>r.creado)].sort().pop();
    const v=D.temas.filter(t=>(!ver.esp||t.espacio===ver.esp)&&(t.titulo+" "+t.texto).toLowerCase().includes(q)).sort((a,b)=>ult(b).localeCompare(ult(a)));
-   l.replaceChildren(...(v.length?v.map(fila):[el("div",{className:"card",textContent:"Todavía no hay temas aquí."})]))};
-  b.oninput=pinta;m.append(btn("+ Proponer tema",()=>{ver.p="nuevo";render()},"p"),b,l);pinta()}
+   l.replaceChildren(...(v.length?v.map(fila):[q?el("p",{className:"mute",textContent:"Nada con esas palabras."}):vacio()]))};
+  b.oninput=pinta;m.append(tejas,btn(ver.esp?"+ Proponer tema en "+ESPACIOS[ver.esp]:"+ Proponer tema",()=>proponer(),"p grande"),...(D.temas.length?[b]:[]),l);pinta()}
  if(ver.p==="nuevo"){const s=el("select",{ariaLabel:"Categoría"},...Object.entries(ESPACIOS).map(([k,t])=>el("option",{value:k,textContent:t})));s.value=ver.esp||"sobremesa";
-  const t=inp("Tema o pregunta",{oninput:()=>sucio=true}),x=inp("Cuenta de dónde viene (opcional)",{rows:4},"textarea");
+  const t=inp("Tema o pregunta",{value:ver.titulo||"",oninput:()=>sucio=true}),x=inp("Cuenta de dónde viene (opcional)",{rows:4},"textarea");
   m.append(el("h2",{textContent:"Proponer un tema"}),s,t,x,btn("Abrir hilo",async()=>{if(!t.value.trim())return;await hacer(async()=>{const r=await api("/temas",{espacio:s.value,titulo:t.value.trim(),texto:x.value.trim()});await ir({p:"hilo",id:r.id})})},"p"))}
  if(ver.p==="hilo"){const t=D.temas.find(x=>x.id===ver.id);if(!t){m.append("Este tema ya no está.");return}
   const hilo=D.resp.filter(r=>r.tema===t.id);
