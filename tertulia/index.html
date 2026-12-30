@@ -21,6 +21,7 @@ form.card{padding:1rem;border-radius:16px}.card.tema{border-left:5px solid var(-
 .barra{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:.6rem;margin-bottom:.8rem}.barra strong{font:700 1.5rem Georgia,serif;cursor:pointer}
 button.esp{text-align:left;color:var(--ink)}button.esp.on{background:var(--soft);border-color:var(--c);color:var(--ink)}.grande{width:100%;padding:.8rem;font-size:1.05rem;margin:.2rem 0}button.idea{display:block;width:100%;text-align:left;margin:.4rem 0;padding:.7rem .9rem}
 .pasos{display:block}.paso{background:none;padding:.3rem 0}.paso b{display:inline;margin-right:.4rem}.chips{text-align:center;margin:.4rem 0 1rem}.chips span{display:inline-block;margin:.2rem .5rem;color:var(--c);font-family:Georgia,serif}
+a{color:var(--acc);overflow-wrap:anywhere}input.adj{font-size:.85rem}
 </style></head><body><main id="app">Abriendo…</main>
 <script src="config.js"></script>
 <script>
@@ -31,7 +32,7 @@ const SOBRE={proposito:"Para qué estamos aquí",inteligencia:"Cómo pensamos ju
 const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c.filter(x=>x!=null));return e};
 const btn=(t,f,c)=>el("button",{type:"button",textContent:t,onclick:f,className:c||""});
 const inp=(ph,p={},t="input")=>el(t,{placeholder:ph,ariaLabel:ph,...p});
-let yo=null,D={temas:[],resp:[],apoyos:[],gente:{}},ver={p:"lista",esp:""},aviso="",sucio=false;
+let yo=null,D={temas:[],resp:[],apoyos:[],gente:{},miembros:[],arch:[],fij:[]},ver={p:"lista",esp:""},aviso="",sucio=false;
 const hace=t=>{const m=Math.round((Date.now()-new Date(t))/6e4);return m<1?"recién":m<60?"hace "+m+" min":m<1440?"hace "+Math.round(m/60)+" h":"hace "+Math.round(m/1440)+" d"};
 const quien=id=>D.gente[id]||"alguien";
 const ficha={get:()=>{try{return localStorage.getItem("tertulia")||mem}catch{return mem}},set:v=>{mem=v;try{v?localStorage.setItem("tertulia",v):localStorage.removeItem("tertulia")}catch{}}};let mem="";
@@ -40,7 +41,7 @@ async function api(camino,cuerpo,metodo){
  const d=await r.json();if(!r.ok){const e=new Error(d.error);e.s=r.status;throw e}return d}
 async function carga(){
  const r=await api("/datos");yo=r.yo;
- D={temas:r.temas,resp:r.respuestas,apoyos:r.apoyos,gente:Object.fromEntries(r.miembros.map(m=>[m.id,m.nombre]))}}
+ D={temas:r.temas,resp:r.respuestas,apoyos:r.apoyos,gente:Object.fromEntries(r.miembros.map(m=>[m.id,m.nombre])),miembros:r.miembros,arch:r.archivos||[],fij:r.fijados||[]}}
 async function hacer(f){try{await f()}catch(e){if(e.s===401){yo=null;ficha.set("");puerta()}else{aviso="No resultó: "+e.message;render()}}}
 async function ir(v){ver={...ver,...v};aviso="";sucio=false;await hacer(async()=>{await carga();render();scrollTo(0,0)})}
 function puerta(nuevo){
@@ -52,46 +53,65 @@ function puerta(nuevo){
   el("p",{className:"chips"},...Object.entries(ESPACIOS).map(([k,t])=>{const d=el("span",{textContent:t});d.style.setProperty("--c",TONOS[k]);return d})),
   el("h2",{textContent:nuevo?"Toma asiento":"Entra a la mesa"}),el("form",{className:"card",onsubmit:async e=>{e.preventDefault();try{const r=await api(nuevo?"/registro":"/entrar",{correo:c.value,clave:k.value,nombre:n.value,codigo:g.value.trim()});ficha.set(r.token);ir({p:"lista",esp:""})}catch(x){a.textContent=x.message}}},
   nuevo?n:null,c,k,nuevo?g:null,el("div",{className:"row"},el("button",{className:"p",textContent:nuevo?"Crear cuenta":"Entrar"}),btn(nuevo?"Ya tengo cuenta":"Soy nuevo",()=>{puerta(!nuevo);document.querySelector("form").scrollIntoView()})),a))}
+const modera=()=>yo.rol==="admin"||yo.rol==="moderador";
+function enlazado(t){const p=el("p");String(t||"").split(/(https?:\/\/[^\s<>"]+|(?<![\p{L}\p{N}_&\/#])#[\p{L}\p{N}_]+)/u).forEach((s,i)=>{if(!(i%2)){p.append(s);return}
+  if(s[0]==="#"){p.append(el("a",{href:"#",textContent:s,onclick:e=>{e.preventDefault();ir({p:"lista",esp:"",q:s})}}));return}
+  const fin=(s.match(/[.,;:!?)\]]+$/)||[""])[0],u=s.slice(0,s.length-fin.length);p.append(el("a",{href:u,textContent:u,target:"_blank",rel:"noopener noreferrer"}),fin)});return p}
+const coincide=(t,q)=>/^#[\p{L}\p{N}_]+$/u.test(q)?(t.match(/#[\p{L}\p{N}_]+/gu)||[]).includes(q):t.includes(q);
+const MAXIMO=1800000;
+const elegir=()=>{const i=el("input",{type:"file",ariaLabel:"Adjuntar archivo",className:"adj"});i.onchange=()=>{sucio=true;if(i.files[0]?.size>MAXIMO){alert("El archivo pasa de 1,8 MB. Súbelo a Drive y pega el enlace.");i.value=""}};return i};
+async function sube(f,tema,respuesta){
+ const r=await fetch(CONFIG.url.replace(/\/$/,"")+"/archivos?"+new URLSearchParams({tema,nombre:f.name.slice(-200),...(respuesta?{respuesta}:{})}),{method:"POST",headers:{Authorization:"Bearer "+ficha.get(),"Content-Type":"application/octet-stream"},body:f});
+ if(!r.ok)throw new Error((await r.json()).error)}
+async function baja(a){const r=await fetch(CONFIG.url.replace(/\/$/,"")+"/archivos/"+a.id,{headers:{Authorization:"Bearer "+ficha.get()}});
+ if(!r.ok)throw new Error((await r.json()).error);
+ const u=URL.createObjectURL(await r.blob()),l=el("a",{href:u,download:a.nombre});document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
+const adjuntos=(tema,resp)=>el("div",{className:"row"},...D.arch.filter(a=>a.tema===tema&&(a.respuesta||null)===resp).map(a=>el("span",{},btn("📎 "+a.nombre+" ("+Math.max(1,Math.round(a.tamano/1024))+" KB)",()=>hacer(()=>baja(a))),a.autor===yo.id||modera()?borrar("archivos",a.id,{},"✕"):null)));
 function voto(item){const l=D.apoyos.filter(a=>a.item===item),mio=l.some(a=>a.autor===yo.id);
- return btn("▲ "+l.length,async()=>{await hacer(async()=>{await api("/apoyos",{item});await carga();render()})},mio?"on":"")}
+ return btn("👍 De acuerdo · "+l.length,async()=>{await hacer(async()=>{await api("/apoyos",{item});await carga();render()})},mio?"on":"")}
+const corto=t=>{t=String(t||"").replace(/\s+/g," ");return t.length>70?t.slice(0,70)+"…":t};
+const borrador={};
 function caja(tema,padre,ph){
- const t=inp(ph,{rows:3,oninput:()=>sucio=true},"textarea"),ia=el("input",{type:"checkbox",style:"width:auto"});
- return el("div",{},t,el("div",{className:"row"},btn("Responder",async()=>{if(!t.value.trim())return;await hacer(async()=>{await api("/respuestas",{tema,padre,texto:t.value.trim(),con_ia:ia.checked});await ir({})})},"p"),el("label",{className:"mute"},ia," pensado con ayuda de IA")))}
-const borrar=(tabla,id,despues)=>{const b=btn("Borrar",async()=>{if(b.textContent==="Borrar"){b.textContent="¿Seguro?";return}await hacer(async()=>{await api("/"+tabla+"/"+id,null,"DELETE");await ir(despues)})});return b};
+ const llave=tema+"|"+(padre||""),t=inp(ph,{rows:3,value:borrador[llave]||"",oninput:()=>{sucio=true;borrador[llave]=t.value}},"textarea"),ia=el("input",{type:"checkbox",style:"width:auto"}),f=elegir();
+ return el("div",{},t,f,el("div",{className:"row"},btn("Responder",async()=>{const a=f.files[0],tx=t.value.trim()||(a?a.name:"");if(!tx)return;await hacer(async()=>{const r=await api("/respuestas",{tema,padre,texto:tx,con_ia:ia.checked});t.value="";delete borrador[llave];let falla="";if(a)try{await sube(a,tema,r.id)}catch(e){falla="El mensaje se publicó, pero el archivo no: "+e.message}await ir({});if(falla){aviso=falla;render()}})},"p"),el("label",{className:"mute"},ia," pensado con ayuda de IA")))}
+const borrar=(tabla,id,despues,rotulo="Borrar")=>{const b=btn(rotulo,async()=>{if(b.textContent===rotulo){b.textContent="¿Seguro?";return}await hacer(async()=>{await api("/"+tabla+"/"+id,null,"DELETE");await ir(despues)})});return b};
 function mensaje(r,niv){
- const hueco=el("div"),d=el("div",{},el("div",{},el("strong",{textContent:quien(r.autor)}),el("span",{className:"mute",textContent:" · "+hace(r.creado)+(r.con_ia?" · con ayuda de IA":"")})),el("p",{textContent:r.texto}),
-  el("div",{className:"row"},voto(r.id),btn("Responder",()=>hueco.replaceChildren(caja(r.tema,r.id,"Tu réplica"))),r.autor===yo.id?borrar("respuestas",r.id,{}):null),hueco);
+ const hueco=el("div"),d=el("div",{},el("div",{},el("strong",{textContent:quien(r.autor)}),el("span",{className:"mute",textContent:" · "+hace(r.creado)+(r.con_ia?" · con ayuda de IA":"")})),enlazado(r.texto),adjuntos(r.tema,r.id),
+  el("div",{className:"row"},voto(r.id),btn("Responder",()=>hueco.replaceChildren(caja(r.tema,r.id,"Tu réplica"))),r.autor===yo.id||modera()?borrar("respuestas",r.id,{}):null),hueco);
  D.resp.filter(x=>x.padre===r.id).forEach(x=>d.append(el("div",{className:niv<3?"hijo":""},mensaje(x,niv+1))));return d}
 function fila(t){const n=D.resp.filter(r=>r.tema===t.id).length;
- const f=el("div",{className:"card tema"},el("h3",{tabIndex:0,textContent:t.titulo,onclick:()=>ir({p:"hilo",id:t.id}),onkeydown:e=>{if(e.key==="Enter")ir({p:"hilo",id:t.id})}}),el("div",{className:"mute",textContent:ESPACIOS[t.espacio]+" · "+quien(t.autor)+" · "+hace(t.creado)+" · "+n+(n===1?" respuesta":" respuestas")}));f.style.setProperty("--c",TONOS[t.espacio]||"var(--acc)");return f}
+ const f=el("div",{className:"card tema"},el("h3",{tabIndex:0,textContent:(D.fij.includes(t.id)?"📌 ":"")+t.titulo,onclick:()=>ir({p:"hilo",id:t.id}),onkeydown:e=>{if(e.key==="Enter")ir({p:"hilo",id:t.id})}}),el("div",{className:"mute",textContent:ESPACIOS[t.espacio]+" · "+quien(t.autor)+" · "+hace(t.creado)+" · "+n+(n===1?" respuesta":" respuestas")}));f.style.setProperty("--c",TONOS[t.espacio]||"var(--acc)");return f}
 function render(){
  if(!yo)return;
- const inicio=()=>ir({p:"lista",esp:""});
+ const inicio=()=>ir({p:"lista",esp:"",q:""});
  const barra=el("div",{className:"barra"},el("strong",{textContent:"Tertulia",tabIndex:0,onclick:inicio,onkeydown:e=>{if(e.key==="Enter")inicio()}}),
   el("div",{className:"row"},el("span",{textContent:"Hola, "+yo.nombre}),btn("Cerrar sesión",async()=>{try{await api("/salir",{})}catch{}ficha.set("");yo=null;puerta()})));
- const nav=el("div",{className:"row"},btn("Inicio",inicio,ver.p==="lista"&&!ver.esp?"on":""),btn("Respuestas para ti",()=>ir({p:"tuyo"}),ver.p==="tuyo"?"on":""));
+ const nav=el("div",{className:"row"},btn("Inicio",inicio,ver.p==="lista"&&!ver.esp?"on":""),btn("Respuestas para ti",()=>ir({p:"tuyo"}),ver.p==="tuyo"?"on":""),yo.rol==="admin"?btn("Personas",()=>ir({p:"personas"}),ver.p==="personas"?"on":""):null);
  const m=el("div");app.replaceChildren(barra,nav,el("p",{className:"mute",textContent:aviso}),m);
- if(ver.p==="lista"){const b=inp("Buscar en los temas"),l=el("div");
+ if(ver.p==="lista"){const b=inp("Buscar en los temas o por #etiqueta",{value:ver.q||""}),l=el("div");
   const proponer=titulo=>{ver.p="nuevo";ver.titulo=titulo||"";render();scrollTo(0,0)};
   const tejas=el("div",{className:"espacios"},...Object.entries(ESPACIOS).map(([k,t])=>{const n=D.temas.filter(x=>x.espacio===k).length;
    const d=el("button",{type:"button",className:"esp"+(ver.esp===k?" on":""),onclick:()=>ir({p:"lista",esp:ver.esp===k?"":k})},el("b",{textContent:t}),SOBRE[k],el("div",{className:"mute",textContent:n+(n===1?" tema":" temas")}));d.style.setProperty("--c",TONOS[k]);return d}));
   const vacio=()=>el("div",{},el("h2",{textContent:"La mesa está puesta"}),el("p",{className:"mute",textContent:"Toca una pregunta para empezar, o escribe la tuya."}),
    ...["¿Qué te gustaría que pasara en el diplomado?","¿Cuándo has pensado mejor en grupo que a solas?","¿Qué estás leyendo que valga la pena conversar?"].map(q=>btn(q,()=>proponer(q),"idea")));
-  const pinta=()=>{const q=b.value.toLowerCase(),ult=t=>[t.creado,...D.resp.filter(r=>r.tema===t.id).map(r=>r.creado)].sort().pop();
-   const v=D.temas.filter(t=>(!ver.esp||t.espacio===ver.esp)&&(t.titulo+" "+t.texto).toLowerCase().includes(q)).sort((a,b)=>ult(b).localeCompare(ult(a)));
+  const pinta=()=>{ver.q=b.value;const q=b.value.toLowerCase(),ult=t=>[t.creado,...D.resp.filter(r=>r.tema===t.id).map(r=>r.creado)].sort().pop();
+   const v=D.temas.filter(t=>(!ver.esp||t.espacio===ver.esp)&&coincide([t.titulo,t.texto,...D.resp.filter(r=>r.tema===t.id).map(r=>r.texto)].join(" ").toLowerCase(),q)).sort((a,b)=>D.fij.includes(b.id)-D.fij.includes(a.id)||ult(b).localeCompare(ult(a)));
    l.replaceChildren(...(v.length?v.map(fila):[q?el("p",{className:"mute",textContent:"Nada con esas palabras."}):vacio()]))};
   b.oninput=pinta;m.append(tejas,btn(ver.esp?"+ Proponer tema en "+ESPACIOS[ver.esp]:"+ Proponer tema",()=>proponer(),"p grande"),...(D.temas.length?[b]:[]),l);pinta()}
  if(ver.p==="nuevo"){const s=el("select",{ariaLabel:"Categoría"},...Object.entries(ESPACIOS).map(([k,t])=>el("option",{value:k,textContent:t})));s.value=ver.esp||"sobremesa";
-  const t=inp("Tema o pregunta",{value:ver.titulo||"",oninput:()=>sucio=true}),x=inp("Cuenta de dónde viene (opcional)",{rows:4},"textarea");
-  m.append(el("h2",{textContent:"Proponer un tema"}),s,t,x,btn("Abrir hilo",async()=>{if(!t.value.trim())return;await hacer(async()=>{const r=await api("/temas",{espacio:s.value,titulo:t.value.trim(),texto:x.value.trim()});await ir({p:"hilo",id:r.id})})},"p"))}
+  const t=inp("Tema o pregunta",{value:ver.titulo||"",oninput:()=>sucio=true}),x=inp("Contexto o detalles (opcional)",{rows:4},"textarea"),f=elegir();
+  m.append(el("h2",{textContent:"Proponer un tema"}),s,t,x,f,btn("Abrir hilo",async()=>{if(!t.value.trim())return;const a=f.files[0];await hacer(async()=>{const r=await api("/temas",{espacio:s.value,titulo:t.value.trim(),texto:x.value.trim()});t.value="";let falla="";if(a)try{await sube(a,r.id)}catch(e){falla="El tema se abrió, pero el archivo no: "+e.message}await ir({p:"hilo",id:r.id});if(falla){aviso=falla;render()}})},"p"))}
  if(ver.p==="hilo"){const t=D.temas.find(x=>x.id===ver.id);if(!t){m.append("Este tema ya no está.");return}
   const hilo=D.resp.filter(r=>r.tema===t.id);
   const copiar=btn("Copiar hilo para mi IA",async()=>{await navigator.clipboard.writeText(t.titulo+"\n"+t.texto+"\n\n"+hilo.map(r=>quien(r.autor)+": "+r.texto).join("\n\n"));copiar.textContent="Copiado"});
-  m.append(el("h2",{textContent:t.titulo}),el("div",{className:"mute",textContent:quien(t.autor)+" · "+hace(t.creado)}),el("p",{textContent:t.texto}),el("div",{className:"row"},voto(t.id),copiar,t.autor===yo.id?borrar("temas",t.id,{p:"lista"}):null),
+  m.append(el("h2",{textContent:t.titulo}),el("div",{className:"mute",textContent:quien(t.autor)+" · "+hace(t.creado)}),enlazado(t.texto),adjuntos(t.id,null),el("div",{className:"row"},t.autor!==yo.id||D.apoyos.some(a=>a.item===t.id)?voto(t.id):null,copiar,modera()?btn(D.fij.includes(t.id)?"Quitar de arriba":"📌 Fijar arriba",()=>hacer(async()=>{await api("/fijar",{tema:t.id});await carga();render()})):null,t.autor===yo.id||modera()?borrar("temas",t.id,{p:"lista"}):null),
    el("div",{className:"card"},...hilo.filter(r=>!r.padre).map(r=>mensaje(r,0)),caja(t.id,null,"Súmate a la conversación")))}
+ if(ver.p==="personas"&&yo.rol==="admin"){m.append(el("h2",{textContent:"Personas y permisos"}),el("p",{className:"mute",textContent:"Moderador: puede borrar mensajes y archivos de otros. Administrador: además cambia permisos. Bloqueado: no puede entrar; lo que escribió se queda."}),
+   ...D.miembros.map(x=>{const s=el("select",{ariaLabel:"Permiso de "+x.nombre,disabled:x.id===yo.id},...[["participante","Participante"],["moderador","Moderador"],["admin","Administrador"],["bloqueado","Bloqueado"]].map(([value,textContent])=>el("option",{value,textContent})));s.value=x.rol;
+    s.onchange=()=>hacer(async()=>{await api("/roles",{miembro:x.id,rol:s.value});await ir({})});return el("div",{className:"card"},el("strong",{textContent:x.nombre}),s)}))}
  if(ver.p==="tuyo"){const mios=new Set(D.resp.filter(r=>r.autor===yo.id).map(r=>r.id)),temas=new Set(D.temas.filter(t=>t.autor===yo.id).map(t=>t.id));
   const l=D.resp.filter(r=>r.autor!==yo.id&&(mios.has(r.padre)||temas.has(r.tema))).reverse();
-  m.append(el("h2",{textContent:"Respuestas para ti"}),...(l.length?l.map(r=>el("div",{className:"card"},el("strong",{textContent:quien(r.autor)}),el("p",{textContent:r.texto}),btn("Ver hilo",()=>ir({p:"hilo",id:r.tema})))):[el("p",{className:"mute",textContent:"Nada por ahora."})]))}}
+  m.append(el("h2",{textContent:"Respuestas para ti"}),...(l.length?l.map(r=>el("div",{className:"card"},el("div",{className:"mute",textContent:"En «"+(D.temas.find(t=>t.id===r.tema)?.titulo||"")+"»"+(mios.has(r.padre)?" · a tu mensaje: «"+corto(D.resp.find(x=>x.id===r.padre)?.texto)+"»":"")}),el("strong",{textContent:quien(r.autor)}),el("p",{textContent:r.texto}),btn("Ver hilo",()=>ir({p:"hilo",id:r.tema})))):[el("p",{className:"mute",textContent:"Nada por ahora."})]))}}
 if(!window.CONFIG?.url)app.textContent="Falta poner la dirección del servidor en config.js.";
 else if(ficha.get())ir({p:"lista"});else puerta();
 </script></body></html>
